@@ -1,0 +1,315 @@
+`include "Usertype_PKG.sv"
+
+module CM(input clk, INF.DESIGN inf);
+import usertype::*;		
+
+parameter	ST_IDLE				=	'd0,
+			ST_INPUT_INSERT		=	'd1,
+			ST_OUTPUT_INSERT	=	'd2,
+			
+			ST_INPUT_MAKE		=	'd3,
+			ST_INPUT_MAKE_UD	=	'd4,
+			ST_GET_UNIT			=	'd5,
+			ST_GET_AMOUNT		=	'd6,
+			ST_MAKE 			=	'd7,
+			ST_OUTPUT_MAKE 		=	'd8,
+			ST_OUTPUT_BAD_MAKE	=	'd9;
+
+logic [3:0]	cs, ns;
+
+logic [2:0]	ratio_espresso, ratio_milk, ratio_chocolate, ratio_froth;
+
+logic [9:0]	coffee_size;
+
+logic [3:0]	counter;
+
+logic [9:0] denominator;
+logic [9:0] unit;
+
+logic [9:0]	amount_espresso, amount_milk, amount_chocolate, amount_froth;
+
+flavor flvr;
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)						counter <= 'd0;
+	else if (ns == ST_INPUT_MAKE_UD)	counter <= counter + 'd1;
+	else								counter <= 'd0;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)	begin
+		ratio_espresso	<= 'd0;
+		ratio_milk		<= 'd0;
+		ratio_chocolate	<= 'd0;
+		ratio_froth		<= 'd0;
+	end
+
+	else if (ns == ST_INPUT_MAKE)	begin
+		case (inf.flavor_btn)
+			latte:	begin
+				ratio_espresso	<= 'd2;
+				ratio_milk		<= 'd1;
+				ratio_chocolate	<= 'd0;
+				ratio_froth		<= 'd2;
+			end
+
+			cappuccino:	begin
+				ratio_espresso	<= 'd2;
+				ratio_milk		<= 'd1;
+				ratio_chocolate	<= 'd0;
+				ratio_froth		<= 'd1;
+			end
+
+			mocha:	begin
+				ratio_espresso	<= 'd1;
+				ratio_milk		<= 'd1;
+				ratio_chocolate	<= 'd1;
+				ratio_froth		<= 'd0;
+			end
+
+			default:	begin
+				ratio_espresso <= 'd0;
+			end
+		endcase
+	end
+
+	else if (ns == ST_INPUT_MAKE_UD)	begin
+		ratio_froth		<= inf.ratio;
+		ratio_chocolate	<= ratio_froth;
+		ratio_milk		<= ratio_chocolate;
+		ratio_espresso	<= ratio_milk;
+	end
+
+	else	begin
+		ratio_espresso	<= ratio_espresso;
+		ratio_milk		<= ratio_milk;
+		ratio_chocolate	<= ratio_chocolate;
+		ratio_froth		<= ratio_froth;
+	end
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)						denominator <= 'd0;
+	else if (ns == ST_IDLE)				denominator <= 'd0;
+	else if (ns == ST_INPUT_MAKE)	begin
+		case (inf.flavor_btn)
+			latte:						denominator <= 'd5;
+			cappuccino:					denominator <= 'd4;
+			mocha:						denominator <= 'd3;
+			default:					denominator <= denominator;
+		endcase
+	end
+	else if (ns == ST_INPUT_MAKE_UD)	denominator <= denominator + inf.ratio;
+	else								denominator <= denominator;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)		coffee_size <= 'd0;
+	else if (ns == ST_INPUT_MAKE || (ns == ST_INPUT_MAKE_UD && counter == 'd0))	begin
+		case (inf.required_size)
+			s:			coffee_size <= 'd240;
+			m:			coffee_size <= 'd360;
+			l:			coffee_size <= 'd480;
+			xl:			coffee_size <= 'd600;
+			default:	coffee_size <= 'd0;
+		endcase
+	end
+	else				coffee_size <= coffee_size;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)																flvr <= no_coffee;
+	else if (ns == ST_INPUT_MAKE || (ns == ST_INPUT_MAKE_UD && counter == 'd0))	flvr <= inf.flavor_btn;
+	else																		flvr <= flvr;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)				unit <= 'd0;
+	else if (ns == ST_GET_UNIT)	unit <= coffee_size / denominator;
+	else						unit <= unit;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)	begin
+		amount_espresso 	<= 'd0;
+		amount_milk 		<= 'd0;
+		amount_chocolate 	<= 'd0;
+		amount_froth 		<= 'd0;
+	end
+
+	else if (ns == ST_GET_AMOUNT)	begin
+		amount_espresso 	<= ratio_espresso	* unit;
+		amount_milk 		<= ratio_milk		* unit;
+		amount_chocolate 	<= ratio_chocolate	* unit;
+		amount_froth 		<= ratio_froth		* unit;
+	end
+
+	else	begin
+		amount_espresso 	<= amount_espresso;
+		amount_milk 		<= amount_milk;
+		amount_chocolate 	<= amount_chocolate;
+		amount_froth 		<= amount_froth;
+	end
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)	begin
+		inf.window.espresso.led			<= red;
+		inf.window.espresso.monitor 	<= 'd0;
+		inf.window.milk.led				<= red;
+		inf.window.milk.monitor			<= 'd0;
+		inf.window.chocolate.led		<= red;
+		inf.window.chocolate.monitor	<= 'd0;
+		inf.window.froth.led			<= red;
+		inf.window.froth.monitor		<= 'd0;
+	end
+	
+	else if (ns == ST_INPUT_INSERT)	begin
+		case (inf.select_i)
+			espresso:	begin
+				if (inf.supply == 'd0)	inf.window.espresso.led <= inf.window.espresso.led;
+				else					inf.window.espresso.led <= green;
+				inf.window.espresso.monitor <= inf.window.espresso.monitor + inf.supply;
+			end
+			
+			milk:	begin
+				if (inf.supply == 'd0)	inf.window.milk.led <= inf.window.milk.led;
+				else					inf.window.milk.led <= green;
+				inf.window.milk.monitor <= inf.window.milk.monitor + inf.supply;
+			end
+			
+			chocolate:	begin
+				if (inf.supply == 'd0)	inf.window.chocolate.led <= inf.window.chocolate.led;
+				else					inf.window.chocolate.led <= green;
+				inf.window.chocolate.monitor <= inf.window.chocolate.monitor + inf.supply;
+			end
+			
+			froth:	begin
+				if (inf.supply == 'd0)	inf.window.froth.led <= inf.window.froth.led;
+				else					inf.window.froth.led <= green;
+				inf.window.froth.monitor <= inf.window.froth.monitor + inf.supply;
+			end
+			
+			default:	begin
+				inf.window.espresso.led			<= inf.window.espresso.led;
+			end
+		endcase
+	end
+
+	else if (ns == ST_MAKE)	begin
+		if (inf.window.espresso.monitor == amount_espresso)	inf.window.espresso.led		<= red;
+		else											inf.window.espresso.led		<= green;
+		if (inf.window.milk.monitor == amount_milk)			inf.window.milk.led			<= red;
+		else											inf.window.milk.led			<= green;
+		if (inf.window.chocolate.monitor == amount_chocolate)	inf.window.chocolate.led	<= red;
+		else											inf.window.chocolate.led	<= green;
+		if (inf.window.froth.monitor == amount_froth)			inf.window.froth.led		<= red;
+		else											inf.window.froth.led		<= green;
+
+		inf.window.espresso.monitor 		<= inf.window.espresso.monitor	- amount_espresso;
+		inf.window.milk.monitor			<= inf.window.milk.monitor		- amount_milk;
+		inf.window.chocolate.monitor	<= inf.window.chocolate.monitor	- amount_chocolate;
+		inf.window.froth.monitor		<= inf.window.froth.monitor		- amount_froth;
+	end
+	
+	else begin
+		inf.window.espresso.led			<= inf.window.espresso.led;
+		inf.window.espresso.monitor 	<= inf.window.espresso.monitor;
+		inf.window.milk.led				<= inf.window.milk.led;
+		inf.window.milk.monitor			<= inf.window.milk.monitor;
+		inf.window.chocolate.led		<= inf.window.chocolate.led;
+		inf.window.chocolate.monitor	<= inf.window.chocolate.monitor;
+		inf.window.froth.led			<= inf.window.froth.led;
+		inf.window.froth.monitor		<= inf.window.froth.monitor;
+	end
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)						inf.flavor_out <= no_coffee;
+	else if (ns == ST_OUTPUT_BAD_MAKE)	inf.flavor_out <= no_coffee;
+	else if (ns == ST_OUTPUT_MAKE) 		inf.flavor_out <= flvr;
+	else								inf.flavor_out <= no_coffee;
+end
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)						inf.out_valid <= 'd0;
+	else if (ns == ST_OUTPUT_INSERT)	inf.out_valid <= 'd1;
+	else if (ns == ST_OUTPUT_BAD_MAKE)	inf.out_valid <= 'd1;
+	else if (ns == ST_OUTPUT_MAKE) 		inf.out_valid <= 'd1;
+	else								inf.out_valid <= 'd0;
+end
+
+
+
+
+
+always_ff @(posedge clk or negedge inf.rst_n)	begin
+	if (!inf.rst_n)	cs <= ST_IDLE;
+	else			cs <= ns;
+end
+
+always_comb	begin
+	case (cs)
+		ST_IDLE:	begin
+			if (inf.select_i != none)				ns = ST_INPUT_INSERT;
+			else if (inf.flavor_btn != no_coffee)	begin
+				if (inf.flavor_btn == user_define)	ns = ST_INPUT_MAKE_UD;
+				else								ns = ST_INPUT_MAKE;
+			end
+			else									ns = ST_IDLE;
+		end
+
+		/**/
+		
+		ST_INPUT_INSERT:	begin
+			if (inf.select_i != none)	ns = ST_INPUT_INSERT;
+			else						ns = ST_OUTPUT_INSERT;
+		end
+		
+		ST_OUTPUT_INSERT:	begin
+			ns = ST_IDLE;
+		end
+
+		/**/
+
+		ST_INPUT_MAKE:	begin
+			ns = ST_GET_UNIT;
+		end
+
+		ST_INPUT_MAKE_UD:	begin
+			if (counter == 'd4)	ns = ST_GET_UNIT;
+			else				ns = ST_INPUT_MAKE_UD;
+		end
+
+		ST_GET_UNIT:	begin
+			ns = ST_GET_AMOUNT;
+		end
+
+		ST_GET_AMOUNT:	begin
+			if (inf.window.espresso.monitor < amount_espresso || inf.window.milk.monitor < amount_milk || inf.window.chocolate.monitor < amount_chocolate || inf.window.froth.monitor < amount_froth)
+				ns = ST_OUTPUT_BAD_MAKE;
+			else
+				ns = ST_MAKE;
+		end
+		
+		ST_MAKE:	begin
+			ns = ST_OUTPUT_MAKE;
+		end
+
+		ST_OUTPUT_MAKE:	begin
+			ns = ST_IDLE;
+		end
+
+		ST_OUTPUT_BAD_MAKE:	begin
+			ns = ST_IDLE;
+		end
+
+		/**/
+
+		default:	begin
+			ns = ST_IDLE;
+		end
+	endcase
+end
+
+endmodule
